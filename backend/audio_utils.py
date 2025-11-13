@@ -6,6 +6,7 @@ Maneja procesamiento, validación y extracción de metadata de archivos de audio
 import os
 import tempfile
 import uuid
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Tuple, Dict, List, Optional
