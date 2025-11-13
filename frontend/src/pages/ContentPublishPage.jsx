@@ -210,6 +210,47 @@ const ContentPublishPage = () => {
 
       const newPoll = await pollService.createPoll(pollData);
       
+      setUploadProgress(95);
+      
+      // ⚡ PASO 5: Si es un carrusel con videos, extraer el audio automáticamente
+      if (contentData.layout === 'off') {
+        const hasVideo = uploadedOptions.some(opt => opt.media_type === 'video');
+        
+        if (hasVideo) {
+          console.log('🎵 Carousel has video, extracting audio...');
+          setUploadStatus('Extrayendo audio del video...');
+          
+          try {
+            const token = localStorage.getItem('token');
+            const response = await fetch(
+              `${process.env.REACT_APP_BACKEND_URL}/api/polls/${newPoll.id}/extract-carousel-audio`,
+              {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${token}`,
+                  'Content-Type': 'application/json'
+                }
+              }
+            );
+            
+            if (response.ok) {
+              const audioData = await response.json();
+              console.log('✅ Audio extracted successfully:', audioData);
+              toast({
+                title: "🎵 Audio extraído",
+                description: "El audio del video se ha extraído exitosamente",
+              });
+            } else {
+              console.warn('⚠️ Failed to extract audio from carousel video');
+              // No mostrar error al usuario, es una feature extra
+            }
+          } catch (audioError) {
+            console.error('❌ Error extracting carousel audio:', audioError);
+            // No bloquear la publicación si falla la extracción
+          }
+        }
+      }
+      
       setUploadProgress(100);
       setUploadStatus('¡Publicado!');
 
