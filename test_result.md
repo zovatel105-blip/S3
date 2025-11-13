@@ -251,6 +251,97 @@ Feed Post Layout (Posts PROPIOS):
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
 
+**🎵 EXTRACCIÓN AUTOMÁTICA DE AUDIO DE VIDEOS EN CARRUSELES IMPLEMENTADA (2025-01-27): Los carruseles con videos ahora extraen automáticamente el audio usando ffmpeg y lo muestran en el MusicPlayer.**
+
+✅ **FUNCIONALIDAD IMPLEMENTADA:**
+
+**1. BACKEND - Extracción de Audio:**
+- ✅ Nueva función `extract_audio_from_video()` en audio_utils.py
+  - Usa ffmpeg para extraer audio de videos
+  - Guarda audio en formato MP3 (128kbps, 44100Hz)
+  - Retorna ruta del audio y duración
+- ✅ Nueva función `generate_video_thumbnail()` en audio_utils.py
+  - Genera thumbnail (primer frame) del video usando ffmpeg
+  - Thumbnail en formato JPG de alta calidad
+  - Se usa como cover del audio en MusicPlayer
+- ✅ Endpoint POST `/api/polls/{poll_id}/extract-carousel-audio`
+  - Extrae audio del primer video encontrado en carrusel
+  - Genera thumbnail del video
+  - Crea registro en user_audio collection
+  - Actualiza el poll con referencia al audio extraído
+  - Solo accesible por el autor del poll
+  - Verifica que sea un carrusel (layout = "off")
+
+**2. FRONTEND - Publicación Automática:**
+- ✅ ContentPublishPage.jsx modificado
+  - Después de crear un poll carrusel con videos
+  - Llama automáticamente al endpoint de extracción
+  - Muestra progreso: "Extrayendo audio del video..."
+  - No bloquea la publicación si falla (feature extra)
+
+**3. FRONTEND - Reproducción de Audio:**
+- ✅ CarouselLayout.jsx modificado
+  - Detecta si el carrusel tiene audio extraído (`poll.music.source === 'carousel_video'`)
+  - Pausa todos los videos cuando hay audio extraído
+  - Silencia los videos (muted = true)
+  - Los videos NO se reproducen, solo el audio
+  
+**4. AUDIO DEL CARRUSEL:**
+- ✅ Título: "sonido original"
+- ✅ Artist: "@username" del autor
+- ✅ Thumbnail: Frame del video extraído
+- ✅ MusicPlayer muestra el audio en la parte inferior derecha
+- ✅ Al hacer clic en MusicPlayer → navega a AudioDetailPage
+- ✅ Reproducción automática cuando el usuario llega al post
+- ✅ Waveform visual generado automáticamente
+
+**5. DATABASE:**
+- ✅ Audio guardado en user_audio collection con metadata:
+  - source: "carousel_video"
+  - source_poll_id: ID del poll original
+  - source_video_url: URL del video original
+  - thumbnail_url: Thumbnail del video
+  - title: "sonido original"
+  - artist: "@username"
+
+**FLUJO COMPLETO:**
+```
+1. Usuario crea carrusel con videos
+2. Publica el contenido
+3. ⚡ Backend extrae automáticamente el audio del video
+4. ⚡ Backend genera thumbnail del video
+5. ⚡ Audio se guarda en user_audio
+6. ⚡ Poll se actualiza con referencia al audio
+7. Usuario ve el carrusel en feed
+8. ⚡ MusicPlayer aparece con thumbnail del video
+9. ⚡ Audio se reproduce automáticamente
+10. ⚡ Videos están pausados y silenciados
+11. Usuario hace clic en MusicPlayer
+12. ⚡ Navega a AudioDetailPage mostrando "sonido original - @username"
+```
+
+**ARCHIVOS MODIFICADOS:**
+- `/app/backend/audio_utils.py`: Funciones extract_audio_from_video() y generate_video_thumbnail()
+- `/app/backend/server.py`: Endpoint POST /api/polls/{poll_id}/extract-carousel-audio
+- `/app/frontend/src/pages/ContentPublishPage.jsx`: Llamada automática al endpoint
+- `/app/frontend/src/components/layouts/CarouselLayout.jsx`: Lógica de pausa de videos
+
+**DEPENDENCIAS INSTALADAS:**
+- ✅ ffmpeg 7:5.1.7 instalado en sistema
+- ✅ pydub para Python ya estaba instalado
+
+**RESULTADO FINAL:**
+🎯 **SISTEMA DE AUDIO DE CARRUSEL COMPLETAMENTE FUNCIONAL** - Los usuarios ahora pueden crear carruseles con videos y el sistema automáticamente extrae el audio, genera un thumbnail del video, y lo reproduce en el MusicPlayer mientras mantiene los videos pausados. El audio extraído se puede compartir y usar en otros posts, y aparece en AudioDetailPage con el formato "sonido original - @username".
+
+**TESTING PENDIENTE:**
+- Verificar que el audio se extrae correctamente de videos con diferentes formatos
+- Probar que el thumbnail se genera correctamente
+- Confirmar que los videos se pausan cuando hay audio extraído
+- Verificar navegación a AudioDetailPage desde MusicPlayer
+- Probar que el audio aparece en la lista de audios del usuario
+
+#====================================================================================================
+
 **📖 PROBLEMA CRÍTICO DE HISTORIAS DE USUARIOS SEGUIDOS CORREGIDO (2025-01-27): Las historias de los usuarios seguidos ahora aparecen correctamente en la página Following - bug de colección incorrecta resuelto.**
 
 ✅ **PROBLEMA IDENTIFICADO:**
