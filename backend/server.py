@@ -70,6 +70,14 @@ from auth import (
 # Import configuration
 from config import config
 
+# Import audio utilities
+from audio_utils import (
+    extract_audio_from_video,
+    generate_video_thumbnail,
+    generate_waveform,
+    cleanup_temp_files
+)
+
 # Setup logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
