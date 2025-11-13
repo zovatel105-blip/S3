@@ -6140,6 +6140,182 @@ async def create_poll(
         time_ago=calculate_time_ago(poll.created_at)
     )
 
+
+@api_router.post("/polls/{poll_id}/extract-carousel-audio")
+async def extract_carousel_video_audio(
+    poll_id: str,
+    current_user: UserResponse = Depends(get_current_user)
+):
+    """
+    Extrae el audio de todos los videos en un post carrusel y lo guarda como audio del usuario
+    Genera thumbnails de los videos para mostrar en el music player
+    """
+    try:
+        # Buscar el poll
+        poll = await db.polls.find_one({"id": poll_id})
+        if not poll:
+            raise HTTPException(status_code=404, detail="Poll not found")
+        
+        # Verificar que el usuario es el autor
+        if poll["author_id"] != current_user.id:
+            raise HTTPException(status_code=403, detail="Not authorized to modify this poll")
+        
+        # Verificar que es un carrusel
+        if poll.get("layout") != "off":
+            raise HTTPException(status_code=400, detail="Only carousel posts can extract video audio")
+        
+        # Obtener opciones del poll
+        options = poll.get("options", [])
+        if not options:
+            raise HTTPException(status_code=400, detail="No options found in carousel")
+        
+        # Encontrar el primer video con audio
+        video_option = None
+        video_url = None
+        
+        for option in options:
+            media = option.get("media")
+            if media and media.get("type") == "video" and media.get("url"):
+                video_option = option
+                video_url = media.get("url")
+                break
+        
+        if not video_option or not video_url:
+            raise HTTPException(status_code=400, detail="No video found in carousel")
+        
+        logger.info(f"🎬 Extracting audio from carousel video: {poll_id}")
+        
+        # Determinar la ruta del video
+        # Los videos pueden estar en diferentes ubicaciones según cómo se suban
+        if video_url.startswith("data:"):
+            # Es un data URL base64, necesitamos decodificarlo
+            raise HTTPException(status_code=400, detail="Base64 videos not supported for audio extraction")
+        elif video_url.startswith("/uploads/") or video_url.startswith("uploads/"):
+            # Es una ruta relativa al directorio de uploads
+            video_path = os.path.join("/app/uploads", video_url.lstrip("/uploads/"))
+        elif video_url.startswith("http"):
+            # Es una URL completa, no podemos procesar
+            raise HTTPException(status_code=400, detail="External URLs not supported for audio extraction")
+        else:
+            # Asumir que es una ruta relativa
+            video_path = os.path.join("/app/uploads", video_url)
+        
+        # Verificar que el archivo existe
+        if not os.path.exists(video_path):
+            logger.error(f"❌ Video file not found: {video_path}")
+            raise HTTPException(status_code=404, detail=f"Video file not found: {video_url}")
+        
+        logger.info(f"📁 Video file found: {video_path}")
+        
+        # Directorio para guardar el audio y thumbnail
+        audio_dir = "/app/uploads/audio"
+        os.makedirs(audio_dir, exist_ok=True)
+        
+        # Extraer audio del video
+        audio_result = extract_audio_from_video(video_path, output_dir=audio_dir)
+        
+        if not audio_result['success']:
+            logger.error(f"❌ Failed to extract audio: {audio_result.get('error')}")
+            raise HTTPException(status_code=500, detail=f"Failed to extract audio: {audio_result.get('error')}")
+        
+        audio_path = audio_result['audio_path']
+        audio_duration = audio_result['duration']
+        logger.info(f"✅ Audio extracted: {audio_path} ({audio_duration:.1f}s)")
+        
+        # Generar thumbnail del video
+        thumbnail_result = generate_video_thumbnail(video_path, output_dir=audio_dir)
+        
+        thumbnail_path = None
+        thumbnail_url = None
+        if thumbnail_result['success']:
+            thumbnail_path = thumbnail_result['thumbnail_path']
+            # Generar URL del thumbnail
+            thumbnail_filename = os.path.basename(thumbnail_path)
+            thumbnail_url = f"/uploads/audio/{thumbnail_filename}"
+            logger.info(f"✅ Thumbnail generated: {thumbnail_url}")
+        else:
+            logger.warning(f"⚠️ Failed to generate thumbnail: {thumbnail_result.get('error')}")
+        
+        # Crear registro en user_audio collection
+        audio_id = f"carousel_audio_{poll_id}_{uuid.uuid4()}"
+        audio_filename = os.path.basename(audio_path)
+        audio_url = f"/uploads/audio/{audio_filename}"
+        
+        # Generar waveform
+        waveform_data = generate_waveform(audio_path)
+        
+        user_audio_doc = {
+            "id": audio_id,
+            "user_id": current_user.id,
+            "title": f"sonido original",  # Título simple como solicitado
+            "artist": f"@{current_user.username}",  # Artist es el username
+            "file_path": audio_path,
+            "audio_url": audio_url,
+            "thumbnail_url": thumbnail_url,  # Thumbnail del video
+            "duration": audio_duration,
+            "file_size": audio_result['file_size'],
+            "waveform": waveform_data,
+            "source": "carousel_video",  # Marcar como extraído de video carrusel
+            "source_poll_id": poll_id,  # Referencia al poll original
+            "source_video_url": video_url,  # Referencia al video original
+            "created_at": datetime.utcnow(),
+            "uses_count": 1  # Ya está siendo usado por este poll
+        }
+        
+        # Guardar en base de datos
+        await db.user_audio.insert_one(user_audio_doc)
+        logger.info(f"✅ Audio saved to database: {audio_id}")
+        
+        # Actualizar el poll para incluir la referencia al audio
+        # Crear objeto music para el poll
+        music_info = {
+            "id": audio_id,
+            "title": f"sonido original",
+            "artist": f"@{current_user.username}",
+            "preview_url": audio_url,
+            "cover_url": thumbnail_url,
+            "duration": audio_duration,
+            "waveform": waveform_data,
+            "source": "carousel_video"
+        }
+        
+        # Actualizar el poll
+        await db.polls.update_one(
+            {"id": poll_id},
+            {
+                "$set": {
+                    "music": music_info,
+                    "music_id": audio_id,
+                    "updated_at": datetime.utcnow()
+                }
+            }
+        )
+        
+        logger.info(f"✅ Poll updated with audio reference: {poll_id}")
+        
+        return {
+            "success": True,
+            "message": "Audio extracted successfully from carousel video",
+            "audio": {
+                "id": audio_id,
+                "title": f"sonido original",
+                "artist": f"@{current_user.username}",
+                "audio_url": audio_url,
+                "thumbnail_url": thumbnail_url,
+                "duration": audio_duration,
+                "waveform": waveform_data
+            }
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Error extracting carousel audio: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
 @api_router.post("/polls/{poll_id}/vote")
 async def vote_on_poll(
     poll_id: str,
