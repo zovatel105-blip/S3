@@ -255,6 +255,192 @@ def extract_audio_metadata(audio_path: str) -> Dict:
         logger.error(f"Error extracting metadata: {e}")
         return {}
 
+def extract_audio_from_video(video_path: str, output_dir: str = None) -> Dict:
+    """
+    Extrae el audio de un archivo de video usando ffmpeg
+    
+    Args:
+        video_path: Ruta al archivo de video
+        output_dir: Directorio donde guardar el audio extraído (opcional)
+    
+    Returns:
+        Dict con información del audio extraído:
+        {
+            'success': bool,
+            'audio_path': str,
+            'duration': float,
+            'error': str (si falla)
+        }
+    """
+    try:
+        # Verificar que el archivo de video existe
+        if not os.path.exists(video_path):
+            raise AudioProcessingError(f"Video file not found: {video_path}")
+        
+        # Obtener ffmpeg path
+        ffmpeg_path = get_ffmpeg_path()
+        
+        # Crear directorio de salida si no existe
+        if output_dir is None:
+            output_dir = tempfile.gettempdir()
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # Generar nombre único para el audio extraído
+        unique_id = str(uuid.uuid4())[:8]
+        output_filename = f"extracted_audio_{unique_id}.mp3"
+        output_path = os.path.join(output_dir, output_filename)
+        
+        # Comando ffmpeg para extraer audio
+        # -i: input file
+        # -vn: no video (solo audio)
+        # -acodec mp3: codec de audio mp3
+        # -ab 128k: bitrate de audio 128kbps
+        # -ar 44100: sample rate 44100 Hz
+        cmd = [
+            ffmpeg_path,
+            '-i', video_path,
+            '-vn',  # No video
+            '-acodec', 'libmp3lame',
+            '-ab', TARGET_BITRATE,
+            '-ar', str(TARGET_SAMPLE_RATE),
+            '-y',  # Sobrescribir si existe
+            output_path
+        ]
+        
+        # Ejecutar comando
+        logger.info(f"🎵 Extracting audio from video: {video_path}")
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60  # Timeout de 60 segundos
+        )
+        
+        if result.returncode != 0:
+            error_msg = result.stderr.decode('utf-8', errors='ignore')
+            logger.error(f"❌ FFmpeg error: {error_msg}")
+            raise AudioProcessingError(f"Failed to extract audio: {error_msg[:200]}")
+        
+        # Verificar que el archivo de audio se creó
+        if not os.path.exists(output_path):
+            raise AudioProcessingError("Audio file was not created")
+        
+        # Obtener duración del audio
+        audio = AudioSegment.from_file(output_path)
+        duration = len(audio) / 1000.0
+        
+        logger.info(f"✅ Audio extracted successfully: {output_path} ({duration:.1f}s)")
+        
+        return {
+            'success': True,
+            'audio_path': output_path,
+            'duration': duration,
+            'file_size': os.path.getsize(output_path)
+        }
+        
+    except subprocess.TimeoutExpired:
+        logger.error("❌ Audio extraction timeout")
+        return {
+            'success': False,
+            'error': 'Audio extraction timeout (max 60s)'
+        }
+    except Exception as e:
+        logger.error(f"❌ Error extracting audio from video: {e}")
+        return {
+            'success': False,
+            'error': str(e)
+        }
+
+
+def generate_video_thumbnail(video_path: str, output_dir: str = None, timestamp: str = "00:00:01") -> Dict:
+    """
+    Genera un thumbnail (primer frame) de un video usando ffmpeg
+    
+    Args:
+        video_path: Ruta al archivo de video
+        output_dir: Directorio donde guardar el thumbnail (opcional)
+        timestamp: Timestamp del frame a capturar (default: primer segundo)
+    
+    Returns:
+        Dict con información del thumbnail:
+        {
+            'success': bool,
+            'thumbnail_path': str,
+            'error': str (si falla)
+        }
+    """
+    try:
+        # Verificar que el archivo de video existe
+        if not os.path.exists(video_path):
+            raise AudioProcessingError(f"Video file not found: {video_path}")
+        
+        # Obtener ffmpeg path
+        ffmpeg_path = get_ffmpeg_path()
+        
+        # Crear directorio de salida si no existe
+        if output_dir is None:
+            output_dir = tempfile.gettempdir()
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # Generar nombre único para el thumbnail
+        unique_id = str(uuid.uuid4())[:8]
+        output_filename = f"video_thumb_{unique_id}.jpg"
+        output_path = os.path.join(output_dir, output_filename)
+        
+        # Comando ffmpeg para generar thumbnail
+        # -ss: timestamp del frame
+        # -i: input file
+        # -vframes 1: solo 1 frame
+        # -q:v 2: calidad (2 = alta calidad)
+        cmd = [
+            ffmpeg_path,
+            '-ss', timestamp,
+            '-i', video_path,
+            '-vframes', '1',
+            '-q:v', '2',
+            '-y',  # Sobrescribir si existe
+            output_path
+        ]
+        
+        # Ejecutar comando
+        logger.info(f"🖼️ Generating thumbnail from video: {video_path}")
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30  # Timeout de 30 segundos
+        )
+        
+        if result.returncode != 0:
+            error_msg = result.stderr.decode('utf-8', errors='ignore')
+            logger.error(f"❌ FFmpeg error generating thumbnail: {error_msg}")
+            raise AudioProcessingError(f"Failed to generate thumbnail: {error_msg[:200]}")
+        
+        # Verificar que el thumbnail se creó
+        if not os.path.exists(output_path):
+            raise AudioProcessingError("Thumbnail file was not created")
+        
+        logger.info(f"✅ Thumbnail generated successfully: {output_path}")
+        
+        return {
+            'success': True,
+            'thumbnail_path': output_path
+        }
+        
+    except subprocess.TimeoutExpired:
+        logger.error("❌ Thumbnail generation timeout")
+        return {
+            'success': False,
+            'error': 'Thumbnail generation timeout (max 30s)'
+        }
+    except Exception as e:
+        logger.error(f"❌ Error generating video thumbnail: {e}")
+        return {
+            'success': False,
+            'error': str(e)
+        }
+
+
 def cleanup_temp_files(*file_paths):
     """
     Limpia archivos temporales
