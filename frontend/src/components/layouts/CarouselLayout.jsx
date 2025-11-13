@@ -98,10 +98,22 @@ const CarouselLayout = ({
   useEffect(() => {
     if (!poll.options) return;
     
+    // 🎵 NUEVA LÓGICA: Si el poll tiene música (audio extraído del video), NO reproducir el video
+    const hasExtractedAudio = poll.music && poll.music.source === 'carousel_video';
+    
     poll.options.forEach((option, optionIndex) => {
       if (option.media?.type === 'video') {
         const videoElement = videoRefs.current.get(option.id);
         if (videoElement) {
+          // ⚡ SI HAY AUDIO EXTRAÍDO: Pausar el video y silenciarlo
+          if (hasExtractedAudio) {
+            console.log(`🎵 Carrusel: Audio extraído detectado, pausando video ${optionIndex}`);
+            videoElement.pause();
+            videoElement.muted = true; // Silenciar el video
+            return; // No reproducir el video
+          }
+          
+          // ⚡ COMPORTAMIENTO NORMAL (sin audio extraído): Reproducir video según estado
           const shouldPlay = isActive && currentSlide === optionIndex;
           
           if (shouldPlay) {
@@ -143,7 +155,7 @@ const CarouselLayout = ({
         }
       }
     });
-  }, [isActive, currentSlide, poll.options]);
+  }, [isActive, currentSlide, poll.options, poll.music]);
 
   // Auto-advance deshabilitado - Navegación completamente manual por solicitud del usuario
 
